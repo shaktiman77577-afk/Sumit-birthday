@@ -11,8 +11,8 @@ const DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 const FILE = path.join(DATA, 'visits.jsonl');
 
-const STEPS = ['Sirf khola', 'Cake tak', 'Photos tak', 'Result tak', 'Certificate tak', 'Countdown tak', 'Poora dekha ✅'];
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
+const STEPS = ['Sirf khola', 'Cake tak', 'Photos tak', 'Dance video tak', 'Balloons tak', 'Award tak', 'Mausi ka message ✅'];
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.mp4': 'video/mp4' };
 
 // ---------- visit store ----------
 const visits = new Map(); // pid -> visit
@@ -90,7 +90,7 @@ function stats(res) {
   for (const v of [...list].reverse()) if (!people.has(v.vid)) people.set(v.vid, people.size + 1);
   const full = list.filter(v => v.step >= 6).length, cake = list.filter(v => v.cake).length;
   const rows = list.map(v => `<tr><td>${esc(ist(v.first))}</td><td><b>Visitor ${people.get(v.vid)}</b><br><small>${esc(v.device)} · ${esc(v.app)}</small></td><td>${esc(STEPS[v.step])}${v.cake ? '<br><small>🎂 Candles bujhayi</small>' : ''}</td><td class="n">${esc(dur(v.secs))}</td></tr>`).join('');
-  const html = `<!DOCTYPE html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="20"><title>Visitors · Rohit Birthday</title>
+  const html = `<!DOCTYPE html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="20"><title>Visitors · Pihu Birthday</title>
 <style>*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#2c0614;color:#fff6e6;padding:18px}
 h1{font-size:24px;margin:0 0 4px;color:#ffd166}p{margin:0 0 16px;opacity:.8;font-size:14px}
 .k{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:18px}
@@ -98,7 +98,7 @@ h1{font-size:24px;margin:0 0 4px;color:#ffd166}p{margin:0 0 16px;opacity:.8;font
 table{width:100%;border-collapse:collapse;background:#fff6e6;color:#2a0a16;border-radius:12px;overflow:hidden;font-size:14px}
 th,td{padding:10px 8px;border-bottom:1px solid #f0dde3;text-align:left;vertical-align:top}th{background:#ff9f1c}td.n{text-align:right;white-space:nowrap}small{opacity:.7}
 .e{padding:24px;text-align:center;background:#4a0e24;border-radius:12px}</style></head><body>
-<h1>Rohit Birthday: Visitors 👀</h1><p>Har 20 sec me apne aap refresh hota hai · Time IST me</p>
+<h1>Pihu Birthday: Visitors 👀</h1><p>Har 20 sec me apne aap refresh hota hai · Time IST me</p>
 <div class="k"><div><b>${list.length}</b><small>Baar website khuli</small></div><div><b>${people.size}</b><small>Alag-alag log (phone)</small></div>
 <div><b>${cake}</b><small>Ne candles bujhayi 🎂</small></div><div><b>${full}</b><small>Ne end tak dekha</small></div></div>
 ${list.length ? `<table><thead><tr><th>Kab</th><th>Kaun</th><th>Kitna dekha</th><th class="n">Time</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="e">Abhi tak kisi ne link nahi khola 🙂</div>'}
@@ -113,11 +113,28 @@ function serveFile(req, res, pathname) {
   const ext = path.extname(pathname).toLowerCase();
   const file = path.normalize(path.join(ROOT, pathname));
   if (!MIME[ext] || !file.startsWith(ROOT + path.sep) || file.startsWith(DATA) || /server\.js$/.test(file)) { res.writeHead(404); return res.end('Not found'); }
+  if (ext === '.mp4') return serveVideo(req, res, file);
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     if (ext === '.html') buf = Buffer.from(buf.toString().replace('</body>', '<script src="/track.js"></script>\n</body>'));
     res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': ext === '.html' || ext === '.js' ? 'no-cache' : 'public, max-age=86400' });
     res.end(buf);
+  });
+}
+
+// Videos need byte-range support (iPhone Safari will not play them otherwise)
+function serveVideo(req, res, file) {
+  fs.stat(file, (err, st) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    const size = st.size, m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+    const head = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' };
+    if (!m) { res.writeHead(200, { ...head, 'Content-Length': size }); return fs.createReadStream(file).pipe(res); }
+    let start = m[1] === '' ? size - parseInt(m[2] || '0') : parseInt(m[1]);
+    let end = m[1] !== '' && m[2] !== '' ? Math.min(parseInt(m[2]), size - 1) : size - 1;
+    if (isNaN(start) || start < 0) start = 0;
+    if (start > end || start >= size) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    fs.createReadStream(file, { start, end }).pipe(res);
   });
 }
 
